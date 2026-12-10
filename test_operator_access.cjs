@@ -1,5 +1,6 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
+const descendants=node=>[node,...node.children.flatMap(descendants)];
 function setup(identity){
   class E{constructor(){this.children=[];this.value='';this.hidden=false;this.textContent='';this.classList={toggle(){}};}append(...v){this.children.push(...v);}replaceChildren(...v){this.children=v;}setAttribute(){}}
   const nodes=new Map(),calls=[],opened=[];
@@ -36,4 +37,25 @@ test('missing access never falls back to full admin, 401 clears private views an
   s.context.fetch=async()=>({ok:false,status:401,json:async()=>({error:'Expired TEST session'})});
   await assert.rejects(vm.runInContext("api('me')",s.context),/Expired TEST session/);
   assert.equal(s.get('#app').hidden,true);assert.equal(s.get('#login').hidden,false);
+});
+
+test('resubmitted restricted listing keeps approval administrator-only, including forged submit',async()=>{
+  for(const [role,status,required,allowed] of [
+    ['moderation','pending',true,false],['administrator','pending',true,true],
+    ['moderation','pending',false,true],['moderation','suspended',false,true],
+    ['moderation','rejected',undefined,false]]){
+    const s=setup({username:'TEST',role,panels:['listings']});await tick();
+    s.context.reviewFixture={userId:'abc',type:'boarding',_revision:4,
+      moderation:{status,...(required===undefined?{}:{requiresAdminApproval:required})}};
+    vm.runInContext("renderListingReview(document.querySelector('#detail'),reviewFixture,()=>true)",s.context);
+    const nodes=descendants(s.get('#detail'));
+    assert.equal(nodes.some(n=>n.value==='approve'),allowed);
+    if(!allowed){
+      nodes.find(n=>n.rows===3).value='TEST reason';nodes.find(n=>n.type==='checkbox').checked=true;
+      const before=s.calls.length;
+      await nodes.find(n=>n.onsubmit).onsubmit({preventDefault(){},submitter:{value:'approve'}});
+      assert.equal(s.calls.length,before);
+      assert.match(s.get('#notice').textContent,/administrator/);
+    }
+  }
 });
