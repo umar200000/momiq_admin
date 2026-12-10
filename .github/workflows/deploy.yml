@@ -36,6 +36,8 @@ jobs:
           for source in *.js; do node --check "$source"; done
       - name: Run every panel regression suite
         run: node --test test_*.cjs
+      - name: Check deployed asset verifier regressions
+        run: python3 -m unittest -q test_deployed_assets
       - run: test -s index.html && test -s style.css
 
   deploy:
@@ -61,10 +63,6 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          for file in index.html app.js style.css; do
-            url="https://admin.momiq.net/admin/$file"
-            if [[ "$file" == index.html ]]; then url=https://admin.momiq.net/admin/; fi
-            curl --fail --silent --show-error --max-time 15 "$url" | cmp - "$file"
-          done
+          python3 verify_deployed_assets.py --origin https://admin.momiq.net
           curl --fail --silent --show-error --max-time 15 https://api.momiq.net/api/ready |
             python3 -c 'import json,re,sys; r=json.load(sys.stdin); sha=r.get("releaseSha"); assert r.get("ok") is True and r.get("mode")=="production" and isinstance(sha,str) and re.fullmatch("[a-f0-9]{40}",sha); print("Serving backend",sha)'

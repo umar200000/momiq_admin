@@ -2,6 +2,10 @@
 let workGeneration=0;
 const workKinds={support:'Yordam',listing:'E’lonlar',chat_report:'Chat shikoyatlari'};
 function workPath(kind,target){return 'work-queue/'+kind+'/'+encodeURIComponent(target);}
+function workStatus(kind,value){
+  const labels={support:{open:'Ko‘rib chiqilmoqda',waiting_user:'Javob kutilmoqda',resolved:'Yopilgan'},listing:{draft:'Qoralama',pending:'Tekshiruvda',approved:'Tasdiqlangan',rejected:'Rad etilgan',suspended:'To‘xtatilgan',archived:'Arxivlangan'},chat_report:{open:'Ko‘rib chiqilmoqda',dismissed:'Qoidabuzarlik tasdiqlanmadi',removed:'Xabar yashirildi'}};
+  return labels[kind]?.[value]||value;
+}
 function workDate(value){return value?new Date(value).toLocaleString('uz-UZ'):'Belgilanmagan';}
 function workLocalDate(value){if(!value)return '';const date=new Date(value);return new Date(date.getTime()-date.getTimezoneOffset()*60000).toISOString().slice(0,16);}
 function workSummary(value){return (value.assignee||'Biriktirilmagan')+' · muddat: '+workDate(value.dueAt)+(value.overdue?' · MUDDAT O‘TGAN':'')+(value.assignee&&!value.assigneeActive?' · operator faol emas':'');}
@@ -27,7 +31,7 @@ async function openWorkQueue(kind=null,filter='all',target=null){
     const type=el('select');type.setAttribute('aria-label','Ish turi');for(const value of kinds){const option=el('option',workKinds[value]);option.value=value;type.append(option);}type.value=kind;type.onchange=()=>openWorkQueue(type.value);
     const select=el('select');select.setAttribute('aria-label','Navbat filtri');for(const [value,label] of Object.entries({all:'Barcha faol',mine:'Menga biriktirilgan',unassigned:'Biriktirilmagan',overdue:'Muddati o‘tgan'})){const option=el('option',label);option.value=value;select.append(option);}select.value=filter;select.onchange=()=>openWorkQueue(kind,select.value);panel.append(type,select);
     const rows=el('div'),seen=new Set();panel.append(rows);
-    const add=items=>{for(const item of items){if(seen.has(item.source.target))continue;seen.add(item.source.target);const button=el('button',item.source.title+' · '+item.source.status+' · '+workSummary(item.assignment),'secondary');button.onclick=()=>openWorkQueue(kind,filter,item.source.target);rows.append(button);}};
+    const add=items=>{for(const item of items){if(seen.has(item.source.target))continue;seen.add(item.source.target);const button=el('button',item.source.title+' · '+workStatus(kind,item.source.status)+' · '+workSummary(item.assignment),'secondary');button.onclick=()=>openWorkQueue(kind,filter,item.source.target);rows.append(button);}};
     add(page.items);if(!page.items.length)rows.append(el('p','Bu filtrda faol ish yo‘q.'));
     let cursor=page.nextCursor;const more=el('button','Yana','secondary');more.hidden=!cursor;panel.append(more);
     more.onclick=async()=>{if(more.disabled||!current())return;more.disabled=true;try{const next=await api(url+'&after='+encodeURIComponent(cursor));if(!current())return;add(next.items);cursor=next.nextCursor;more.hidden=!cursor;}catch(e){if(current())notice(e.message);}finally{if(current())more.disabled=false;}};
@@ -35,7 +39,7 @@ async function openWorkQueue(kind=null,filter='all',target=null){
 }
 function renderWorkDetail(panel,data,operators,current,reload){
   const {kind,source:row,assignment}=data;
-  panel.append(el('h2',workKinds[kind]+' · '+row.title),el('p',row.status+' · '+row.target),el('p',workSummary(assignment)));
+  panel.append(el('h2',workKinds[kind]+' · '+row.title),el('p',workStatus(kind,row.status)+' · '+row.target),el('p',workSummary(assignment)));
   const sourceButton=el('button','Murojaat va javob / qarorni ochish','secondary');panel.append(sourceButton);
   sourceButton.onclick=async()=>{if(!current())return;if(kind==='support')return openSupport(row.target);if(kind==='chat_report')return openChatReports(row.target);await nav('listings');if(state.panel==='accounts'&&state.section==='listings')await select(row.target);};
   if(!row.active)panel.append(el('p','Ish yopilgan. Biriktirish tarixi saqlanadi.'));

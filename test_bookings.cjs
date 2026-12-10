@@ -3,6 +3,7 @@ function setup(respond){
   class E{constructor(tag,text){this.tag=tag;this.textContent=text||'';this.children=[];this.value='';this.hidden=false;this.disabled=false;this.classList={toggle(){}};}append(...v){this.children.push(...v);}replaceChildren(...v){this.children=v;}}
   const nodes=new Map(),calls=[];const get=id=>{if(!nodes.has(id))nodes.set(id,new E('div'));return nodes.get(id);};
   const context=vm.createContext({state:{},chatReportGeneration:0,$:get,el:(tag,text)=>new E(tag,text),URLSearchParams,encodeURIComponent,services:{boarding:'Uyda qarash'},walletMoney:n=>n/100+' UZS',notice(){},openDisputes:id=>calls.push({dispute:id}),api:async(path,method='GET',body)=>{calls.push({path,method,body});return respond(path);}});
+  vm.runInContext(fs.readFileSync('view_state.js','utf8'),context);
   vm.runInContext(fs.readFileSync('bookings.js','utf8'),context);
   return {context,get,calls,text:n=>n.textContent+' '+n.children.map(child=>child.textContent+' '+child.children.map(x=>x.textContent).join(' ')).join(' ')};
 }

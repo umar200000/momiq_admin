@@ -144,7 +144,7 @@ function renderTopups(rows, nextCursor) {
     const card = el('article', undefined, 'topupCard');
     const owner = state.users.find(user => user.id === row.userId);
     const statusLabel = {pending:'Tekshirilmoqda',needs_info:'Aniqlashtirish kerak',approved:'Tasdiqlangan',rejected:'Rad etilgan'}[row.status] || row.status;
-    card.append(el('h2', walletMoney(row.amountMinor)), el('p', row.owner ? row.owner.name + ' · +' + row.owner.phone : owner ? name(owner) + ' · +' + owner.phone : row.userId), el('p', statusLabel + ' · ' + new Date(row.created).toLocaleString('uz-UZ')));
+    card.append(el('h2', walletMoney(row.amountMinor)), el('p', row.owner ? row.owner.name + ' · +' + row.owner.phone : owner ? name(owner) + ' · +' + owner.phone : row.userId), el('p', statusLabel + ' · ' + adminTime(row.created)));
     if (row.payerReference || row.paidAt) {
       card.append(el('h3', 'Enaga kiritgan ma’lumot (hali tekshirilmagan)'));
       if (row.payerReference) card.append(el('p', 'Chekdagi operatsiya ID: ' + row.payerReference));
@@ -228,7 +228,7 @@ function appendTopupHistory(card,row,current=walletViewScope()) {
       more.remove?.();
       for(const item of page.items){
         const eventLabel={created:'Yuborilgan',migrated:'Eski yozuvdan saqlangan nusxa',request_info:'Aniqlashtirish so‘ralgan',resubmitted:'Qayta yuborilgan',approve:'Tasdiqlangan',reject:'Rad etilgan'}[item.event]||item.event;
-        const entry=el('section');entry.append(el('h3',eventLabel+' · v'+item.revision),el('p',walletMoney(item.amountMinor)+' · '+new Date(item.created).toLocaleString('uz-UZ',{timeZone:'Asia/Tashkent'})));
+        const entry=el('section');entry.append(el('h3',eventLabel+' · v'+item.revision),el('p',walletMoney(item.amountMinor)+' · '+adminTime(item.created)));
         if(item.reason)entry.append(el('p',item.reason));
         if(item.actor)entry.append(el('p','Amal egasi: '+item.actor));
         if(item.payerReference)entry.append(el('p','Enaga reference: '+item.payerReference));
@@ -257,7 +257,7 @@ function appendTopupCorrections(card,row,current=walletViewScope()) {
       const history=el('div'); content.append(history);
       const append=items=>{for(const item of items){const entry=el('article');entry.append(
         el('strong','−'+walletMoney(item.amountMinor)),el('p',item.reason),
-        el('p','Admin: '+item.actor+' · '+item.created),el('p','Asl jurnal: '+item.originalEntryId+' · Tuzatish: '+item.entryId));history.append(entry);}};
+        el('p','Admin: '+item.actor+' · '+adminTime(item.created)),el('p','Asl jurnal: '+item.originalEntryId+' · Tuzatish: '+item.entryId));history.append(entry);}};
       append(page.items);
       let cursor=page.nextCursor;
       const more=el('button','Oldingi tuzatishlar'); more.type='button'; more.hidden=!cursor; content.append(more);

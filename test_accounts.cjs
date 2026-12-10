@@ -199,3 +199,46 @@ test('obsolete legacy remove button and delayed failure cannot affect a new view
   assert.equal(s.get('#notice').textContent,'NEW VIEW');
   await button.onclick();assert.deepEqual(calls,['/api/admin/messages/abc']);
 });
+
+
+function applicationForm(s,status='pending'){
+  const u=full('abc');u.roles=['sitter'];u.account.sitterProfile={years:3,about:'TEST full description',housing:'house',homePhotos:['HOME ONE','HOME TWO','HOME THREE']};
+  u.account.profile.photo='PROFILE';u.account.sitterApplication={status,reason:status==='rejected'?'TEST rejection':'',revision:2,profileHash:'TEST profile hash'};
+  s.context.u=u;
+  vm.runInContext("state.panel='accounts';state.section='sitter';state.selected='abc';state.detailRecord=u;state.tab='profile';$('#app').hidden=false;renderDetail()",s.context);
+  const section=s.get('#detail').children.find(n=>n.className==='sitterApplication');
+  return {section,form:section.children.find(n=>n.tag==='form')};
+}
+
+test('sitter application renders profile and all home photos with separate decision controls',async()=>{
+  const s=setup(()=>({users:[],sitters:{}}));await tick();
+  const {section,form}=applicationForm(s);
+  assert.match(text(section),/TEST full description/);
+  assert.match(text(section),/Admin tasdig‘i kutilmoqda/);
+  const photos=section.children.find(n=>n.className==='applicationPhotos');
+  assert.equal(photos.children.length,4);
+  assert.deepEqual(photos.children.map(n=>n.children[0].src),['PROFILE','HOME ONE','HOME TWO','HOME THREE'].map(v=>'data:image/jpeg;base64,'+v));
+  assert.equal(form.children.filter(n=>n.tag==='button').length,2);
+});
+
+test('sitter decision requires reason and review acknowledgement, keeps form on stale response',async()=>{
+  const s=setup(()=>({users:[],sitters:{}}));await tick();
+  const {form}=applicationForm(s);const buttons=form.children.filter(n=>n.tag==='button');
+  const event={preventDefault(){},submitter:buttons[0]};const writes=[];
+  s.context.fetch=async(path,options)=>{writes.push({path,body:JSON.parse(options.body)});return {ok:false,status:409,json:async()=>({error:'TEST stale application'})};};
+  await form.onsubmit(event);assert.equal(writes.length,0);
+  form.children[0].children[0].value='TEST reviewed all photos';
+  await form.onsubmit(event);assert.equal(writes.length,0);
+  form.children[1].children[0].checked=true;
+  await form.onsubmit(event);
+  assert.equal(writes.length,1);
+  assert.deepEqual(writes[0],{path:'/api/admin/users/abc/sitter-review',body:{decision:'approve',reason:'TEST reviewed all photos',revision:2,profileHash:'TEST profile hash'}});
+  assert.match(text(s.get('#notice')),/TEST stale application/);
+  assert.ok(buttons.every(b=>!b.disabled));
+});
+
+test('sitter decision rejects a success without matching profile, status and revision receipt',async()=>{
+  const s=setup(()=>({users:[],sitters:{}}));await tick();
+  s.context.fetch=async()=>({ok:true,json:async()=>({status:'approved',revision:3,profileHash:'OTHER',reason:'TEST'})});
+  await assert.rejects(vm.runInContext("api('users/abc/sitter-review','POST',{decision:'approve',reason:'TEST',revision:2,profileHash:'TEST hash'})",s.context),/tasdiqlanmadi/);
+});

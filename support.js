@@ -1,4 +1,6 @@
 /* Private support threads. Replies identify Momiq, never impersonate a sitter. */
+function supportTopicLabel(value){return ({general:'Umumiy savol',booking:'Buyurtma',payment:'To‘lov',account:'Hisob',safety:'Xavfsizlik',account_deletion:'Hisobni o‘chirish so‘rovi',dispute_appeal:'Nizo qaroriga e’tiroz'})[value]||'Boshqa mavzu';}
+function supportActionLabel(value){return ({reply:'Javob',resolve:'Yopilgan'})[value]||'Boshqa amal';}
 let supportGeneration=0;
 async function openSupport(identity=null,draft=null) {
   const generation=++supportGeneration; ++chatReportGeneration;
@@ -20,8 +22,9 @@ async function openSupport(identity=null,draft=null) {
     const page=await api('support');if(!current())return;
     panel.replaceChildren(el('h2','Yordam murojaatlari'),el('p','Javob Momiq yordam xizmati nomidan yuboriladi. Murojaatni yopish balans yoki buyurtma holatini o‘zgartirmaydi.','meta'));
     const rows=el('div');panel.append(rows);const seen=new Set();
-    const add=items=>{for(const row of items){if(seen.has(row.id))continue;seen.add(row.id);const b=el('button',row.subject+' · '+row.status+' · '+row.updated,'secondary');b.onclick=()=>openSupport(row.id);rows.append(b);}};
+    const add=items=>{for(const row of items){if(seen.has(row.id))continue;seen.add(row.id);const b=el('button',row.subject+' · '+adminState(row.status)+' · '+adminTime(row.updated),'secondary');b.onclick=()=>openSupport(row.id);rows.append(b);}};
     add(page.items);if(!page.items.length)rows.append(el('p','Hali murojaat yo‘q.'));
+    watchAdminChanges(panel,current,()=>api('support'),page,()=>openSupport());
     let cursor=page.nextCursor;const more=el('button','Yana','secondary');more.hidden=!cursor;panel.append(more);
     more.onclick=async()=>{more.disabled=true;try{const next=await api('support?before='+encodeURIComponent(cursor));if(!current())return;add(next.items);cursor=next.nextCursor;more.hidden=!cursor;}catch(e){if(current())notice(e.message);}finally{if(current())more.disabled=false;}};
   }catch(e){if(current())panel.replaceChildren(el('p',e.message));}
@@ -31,7 +34,7 @@ function renderSupportThread(panel,page,current=()=>true,draft=null){
   const dispute=row.topic==='dispute_appeal', eventId=page.disputeAppeal?.eventId;
   const canResolve=row.topic!=='account_deletion'&&page.canResolve!==false&&(!appeal||typeof decisionVersion==='string'&&/^[a-f0-9]{64}$/.test(decisionVersion))
     &&(!dispute||page.canResolve===true&&page.disputeAppeal?.bookingId===row.bookingId&&typeof eventId==='string'&&/^[1-9][0-9]{0,17}$/.test(eventId));
-  panel.append(el('h2',row.subject),el('p',row.topic+' · '+row.status+' · v'+row.revision),el('p','Murojaat #'+row.id,'meta'));
+  panel.append(el('h2',row.subject),el('p',supportTopicLabel(row.topic)+' · '+adminState(row.status)+' · v'+row.revision),el('p','Murojaat #'+row.id,'meta'));
   if(page.videoReport)panel.append(el('p','Video hisobot #'+page.videoReport.id+' · '+page.videoReport.day+' · '+page.videoReport.slot));
   if(row.topic==='account_deletion'){
     const review=page.deletionReview;
@@ -96,7 +99,7 @@ function renderSupportThread(panel,page,current=()=>true,draft=null){
     panel.append(box);
   }
   const history=el('div');panel.append(history);let messages=page.items, cursor=page.nextCursor;
-  const draw=()=>{history.replaceChildren();for(const m of messages){const card=el('article',undefined,'walletRequest');card.append(el('b',m.authorRole==='support'?'Momiq yordam xizmati':'Murojaat egasi'),el('p',m.text),el('p',m.created+' · '+m.action,'meta'));history.append(card);
+  const draw=()=>{history.replaceChildren();for(const m of messages){const card=el('article',undefined,'walletRequest');card.append(el('b',m.authorRole==='support'?'Momiq yordam xizmati':'Murojaat egasi'),el('p',m.text),el('p',adminTime(m.created)+' · '+supportActionLabel(m.action),'meta'));history.append(card);
     if(m.resolution){card.append(el('h4','Yopish paytidagi qaror nusxasi'),el('pre',JSON.stringify(m.resolution.snapshot,null,2)));if(m.resolution.sourceEvent)card.append(el('p','Qaror manbasi: '+m.resolution.sourceEvent,'meta'));}
     if(m.hasImage){const image=el('button','Maxfiy rasmni ochish','secondary');card.append(image);image.onclick=async()=>{image.disabled=true;try{const result=await api('support/'+row.id+'/messages/'+m.id+'/image');if(!current())return;const img=el('img');img.src=source(result.image);img.alt='Murojaatga biriktirilgan rasm';img.style.maxWidth='100%';card.append(img);image.hidden=true;}catch(e){if(current())notice(e.message);}finally{if(current())image.disabled=false;}};}
   }};draw();
@@ -130,6 +133,12 @@ function renderSupportThread(panel,page,current=()=>true,draft=null){
     finally{if(active()){picking=false;send.disabled=false;}}
   };
   form.append(label,attachment,action,send);panel.append(form,reloadDecision);
+  const refreshThread=()=>{
+    if(!current()||sending||picking||pending){notice('Avval saqlangan javob urinishini yakunlang.');return;}
+    return openSupport(row.id,{text:body.value,image});
+  };
+  $('#refresh').onclick=refreshThread;
+  watchAdminChanges(panel,current,()=>api('support/'+row.id),page,refreshThread);
   form.onsubmit=async event=>{
     event.preventDefault();if(picking||sending||!current()||(!pending&&!body.value.trim()))return;
     if(!pending&&action.value==='resolve'&&!canResolve)return;

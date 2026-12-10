@@ -7,6 +7,7 @@ function setup(target=null,canResolve=true,decisionContext=undefined){
     if(fail)throw Error('TEST response lost');
     return {...page,ticket:{...page.ticket,revision:body.revision+1},acknowledgement:{ticketId:page.ticket.id,requestId:body.requestId,messageId:'2',revision:body.revision+1,action:body.action}};
   }return path.endsWith('/image')?{image:'TEST'}:page;},page,live:true});
+  vm.runInContext(fs.readFileSync('view_state.js','utf8'),context);
   vm.runInContext(fs.readFileSync('support.js','utf8'),context);vm.runInContext("renderSupportThread($('#chatPanel'),page,()=>live)",context);
   return {get,calls,notices,context,setFail:v=>fail=v};
 }

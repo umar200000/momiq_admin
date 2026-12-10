@@ -39,6 +39,7 @@ test('correction is lazy, confirmed, exact on lost response and stays tied to th
   const history=content.children.find(n=>n.tag==='div');
   assert.ok(history.children[0].children.some(n=>n.textContent==='<script>TEST</script>'));
   assert.ok(history.children[0].children.some(n=>n.textContent.includes('original')&&n.textContent.includes('debit')));
+  assert.ok(history.children[0].children.some(n=>n.textContent==='Admin: operator · 29/10/2026, 05:00 (Toshkent)'));
 });
 function setup() {
   class Element {
@@ -50,6 +51,7 @@ function setup() {
   const nodes = new Map(), calls = [], notices = [];
   const get = id => { if (!nodes.has(id)) nodes.set(id, new Element('div')); return nodes.get(id); };
   const context = vm.createContext({$:get, el:(tag,text)=>new Element(tag,text), source:s=>s, state:{users:[],panel:'wallet'}, name:()=>'', notice:s=>notices.push(s), api:async(path,method,body)=>{calls.push({path,method,body});return {topups:[]};}});
+  vm.runInContext(fs.readFileSync('view_state.js','utf8'), context);
   vm.runInContext(fs.readFileSync('wallet.js','utf8'), context);
   return {context,get,calls,notices};
 }

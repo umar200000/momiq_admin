@@ -7,3 +7,5 @@
 :root .reportVideo { display:block; width:100%; max-width:640px; max-height:420px; background:#171717; border-radius:12px; }
 
 .legalPreview{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;border:1px solid #ddd;padding:1rem;}
+
+.sitterApplication{padding:16px;border:1px solid #c9ad83;border-radius:16px;margin:16px 0}.applicationPhotos{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px}.applicationPhotos figure{margin:0}.applicationPhotos img{width:100%;height:auto;max-height:500px;object-fit:contain;background:#eee}.sitterApplication form{display:grid;gap:12px}
