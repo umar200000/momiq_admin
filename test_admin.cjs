@@ -53,6 +53,10 @@ test('role navigation separates users and renders server listings', async () => 
   const user=(id,roles)=>({id,roles,phone:'998900000000',blocked:false,created:'2026-01-01',account:{profile:{first:id,last:'Test',photo:'/9j/test'},favorites:[],addresses:[]}});
   const users=[user('customer',['customer']),user('sitter',['sitter']),user('both',['customer','sitter'])];
   const listing={id:'sitter:homeVisit',userId:'sitter',profile:users[1].account.profile,phone:users[1].phone,type:'homeVisit',price:55000,pets:['cat'],active:true,housing:'house',updated:'2026-01-01'};
+  const booking={id:'BABC',status:'cancelled',service:'boarding',price:90000,from:'2030-01-10',to:'2030-01-12',
+    pets:[{name:'Momi',type:'Mushuk'},{name:'',type:'It'}],address:'Chilonzor 5',created:'2026-01-01',updated:'2026-01-02',
+    customerId:'customer',customer:{first:'Madina',last:'K',phone:'998901112233'},sitterId:'sitter',sitterName:'sitter Test',
+    sitterPhone:'998900000000',cancelReason:'Reja o‘zgardi',cancelledBy:'customer',review:null};
   const edits=[];
   let editResult={ok:true};
   const context=vm.createContext({document:{querySelector:get,createElement:()=>new Element()},fetch:async(path,options)=>{
@@ -60,7 +64,7 @@ test('role navigation separates users and renders server listings', async () => 
       edits.push([path,JSON.parse(options.body)]);
       return {ok:true,json:async()=>editResult};
     }
-    return {ok:true,json:async()=>path.endsWith('/users')?{users,sitters:{}}:{listings:[listing]}};
+    return {ok:true,json:async()=>path.endsWith('/users')?{users,sitters:{}}:path.endsWith('/bookings')?{bookings:[booking]}:{listings:[listing]}};
   },setInterval(){},setTimeout(){},clearTimeout(){},structuredClone,console});
   vm.runInContext(fs.readFileSync('app.js','utf8'),context);
   await new Promise(resolve=>setImmediate(resolve));
@@ -107,6 +111,21 @@ test('role navigation separates users and renders server listings', async () => 
   assert.match(text(get('#detail')),/Uyga tashrif/);
   assert.match(text(get('#detail')),/Mushuk/);
   assert.match(text(get('#detail')),/Enaga profilini ochish/);
+  get('#bookingsNav').onclick();
+  assert.equal(get('#total').textContent,1);
+  assert.equal(get('#activeCount').textContent,0);
+  assert.match(text(get('#userList')),/Momi, It · Bekor qilingan/);
+  assert.match(text(get('#userList')),/Madina K → sitter Test/);
+  get('#userList').children[0].onclick();
+  assert.match(text(get('#detail')),/BABC · Uyda boqish/);
+  assert.match(text(get('#detail')),/3 kun/);
+  assert.match(text(get('#detail')),/540[\s\u00a0 ]?000 so‘m/);
+  assert.match(text(get('#detail')),/Mijoz: Reja o‘zgardi/);
+  assert.match(text(get('#detail')),/\+998901112233/);
+  const openSitter=get('#detail').children.find(node=>node.className==='actions').children[1];
+  openSitter.onclick();
+  assert.equal(get('#heading').textContent,'Enagalar');
+  get('#listingsNav').onclick();
   get('#search').value='missing';get('#search').oninput();
   assert.equal(get('#count').textContent,0);
   assert.match(text(get('#userList')),/natija yo‘q/);
