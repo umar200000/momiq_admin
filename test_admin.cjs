@@ -66,10 +66,12 @@ test('role navigation separates users and renders server listings', async () => 
     messages:[{id:'m1',fromCustomer:true,deleted:false,text:'Salom enaga',image:null,time:'2030-01-09T10:00:00Z'},
               {id:'m2',fromCustomer:false,deleted:false,text:'',image:'/9j/chat',time:'2030-01-09T10:05:00Z'},
               {id:'m3',fromCustomer:false,deleted:true,text:'',image:null,time:'2030-01-09T10:06:00Z'}]};
-  const fetched=[];
+  const fetched=[], closed=[], supportSaved=[];
   const edits=[];
   let editResult={ok:true};
   const context=vm.createContext({document:{querySelector:get,createElement:()=>new Element()},fetch:async(path,options)=>{
+    if(path.endsWith('/support'))return {ok:true,json:async()=>options.method==='PUT'?(supportSaved.push(JSON.parse(options.body)),{telegram:'momiq_help'}):{telegram:'Rakhmdjonov'}};
+    if(path.endsWith('/close')){closed.push([path,JSON.parse(options.body)]);care.status='completed';care.adminClosed={time:'2030-01-11T10:00:00Z',note:'Egasi erta qaytdi'};return {ok:true,json:async()=>({booking:{...whole,...care,id:'BCARE'}})}}
     if(options.method==='PUT'){
       edits.push([path,JSON.parse(options.body)]);
       return {ok:true,json:async()=>editResult};
@@ -157,6 +159,39 @@ test('role navigation separates users and renders server listings', async () => 
   assert.match(detail,/Chat yopilgan/);
   assert.match(detail,/★★★★☆ · Rahmat/);
   assert.equal(flat(get('#detail')).filter(node=>node.onsubmit).length,0);   // nothing to send from here
+  // Support finds an order by its ID from any tab and ends it with a note.
+  get('#bookingsNav').onclick();
+  get('#search').value='bcare';get('#search').oninput();
+  assert.equal(get('#count').textContent,1);
+  get('#userList').children[1].onclick();
+  const closeForm=()=>flat(get('#detail')).find(node=>node.className==='closeOrder');
+  const noteBox=closeForm().children[2];
+  assert.match(text(closeForm()),/Muddatidan oldin yakunlash/);
+  noteBox.value='   ';
+  await closeForm().onsubmit({preventDefault(){}});
+  assert.equal(closed.length,0);
+  assert.equal(get('#notice').textContent,'Izoh yozing.');
+  noteBox.value=' Egasi erta qaytdi ';
+  await closeForm().onsubmit({preventDefault(){}});
+  assert.deepEqual(closed,[['/api/admin/bookings/BCARE/close',{note:'Egasi erta qaytdi'}]]);
+  assert.match(text(get('#detail')),/Admin yakunlagan/);
+  assert.match(text(get('#detail')),/Egasi erta qaytdi/);
+  assert.equal(closeForm(),undefined);   // a closed order cannot be closed again
+  get('#search').value='';
+  // The support contact shown in the apps is edited here.
+  get('#supportNav').onclick();
+  assert.equal(get('#total').textContent,'@Rakhmdjonov');
+  const supportForm=get('#detail').children.find(node=>node.onsubmit);
+  const field=flat(supportForm).find(node=>node.name==='telegram');
+  assert.equal(field.value,'@Rakhmdjonov');
+  field.value='@momiq_help';
+  await supportForm.onsubmit({preventDefault(){}});
+  assert.deepEqual(supportSaved,[{telegram:'@momiq_help'}]);
+  assert.equal(get('#total').textContent,'@momiq_help');
+  assert.match(text(get('#detail')),/t\.me\/momiq_help/);
+  get('#bookingsNav').onclick();
+  get('#userList').children[0].children[2].onclick();
+  get('#userList').children[1].onclick();
   const openSitter=flat(get('#detail')).filter(node=>node.textContent==='Profilni ochish')[1];
   openSitter.onclick();
   assert.equal(get('#heading').textContent,'Enagalar');
