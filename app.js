@@ -1,5 +1,5 @@
 const $=s=>document.querySelector(s);
-const state={users:[],listings:[],bookings:[],section:'customer',sitters:{},selected:null,tab:'profile',sitter:'',messages:[],polling:false};
+const state={users:[],listings:[],bookings:[],section:'customer',orderTab:'pending',order:null,sitters:{},selected:null,tab:'profile',sitter:'',messages:[],polling:false};
 const el=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n};
 function notice(text){$('#notice').textContent=text;$('#notice').hidden=false;clearTimeout(notice.timer);notice.timer=setTimeout(()=>$('#notice').hidden=true,5000)}
 async function api(path,method='GET',body){const r=await fetch('/api/admin/'+path,{method,headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined,credentials:'same-origin'});const data=await r.json();if(!r.ok){if(r.status===401){$('#app').hidden=true;$('#login').hidden=false}throw Error(data.error||'Server xatosi')}return data}
@@ -8,7 +8,9 @@ function avatar(user){const p=user.account.profile;if(p.photo){const img=el('img
 function name(user){return [user.account.profile.first,user.account.profile.last].filter(Boolean).join(' ')||'Yangi foydalanuvchi'}
 function skeleton(){const box=$('#userList');box.replaceChildren();for(let i=0;i<3;i++)box.append(el('div',undefined,'skeleton'))}
 const titles={customer:'Mijozlar',sitter:'Enagalar',listings:'E’lonlar',bookings:'Buyurtmalar'};
-const statuses={pending:'Kutilmoqda',active:'Parvarishda',completed:'Tugatilgan',cancelled:'Bekor qilingan'};
+const statuses={pending:'Kutilmoqda',accepted:'Qabul qilingan',active:'Parvarishda',completed:'Tugatilgan',cancelled:'Bekor qilingan'};
+// The three order tabs: waiting for the sitter, in progress, and finished or cancelled.
+const orderTabs={pending:['Kutilmoqda',['pending']],active:['Faol',['accepted','active']],history:['Tarix',['completed','cancelled']]};
 const services={boarding:'Uyda boqish',homeVisit:'Uyga tashrif',personal:'Shaxsiy parvarish'};
 function roles(u){return u.roles||[u.account.sitterProfile?'sitter':'customer']}
 function records(){return state.section==='bookings'?state.bookings:state.section==='listings'?state.listings:state.users.filter(u=>roles(u).includes(state.section))}
@@ -20,15 +22,23 @@ function careDays(b){return Math.round((Date.parse(b.to)-Date.parse(b.from))/864
 function day(value){return new Date(value).toLocaleDateString('uz-UZ')}
 function money(value){return (value||0).toLocaleString('uz-UZ')+' so‘m'}
 // Orders are read-only here: the customer and the sitter change their status in the app.
+function stamp(value){return value?new Date(value).toLocaleString('uz-UZ'):'—'}
+function inTab(b,tab){return orderTabs[tab][1].includes(b.status)}
 function renderBookings(){
   const q=$('#search').value.toLowerCase(), all=state.bookings;
-  const rows=all.filter(b=>[b.id,person(b.customer),b.customer.phone,b.sitterName,b.sitterPhone,petNames(b)].join(' ').toLowerCase().includes(q));
-  const open=all.filter(b=>b.status==='pending'||b.status==='active').length;
-  $('#total').textContent=all.length;$('#activeCount').textContent=open;$('#blockedCount').textContent=all.length-open;
-  $('#totalLabel').textContent='Jami buyurtmalar';$('#activeLabel').textContent='Kutilmoqda / parvarishda';$('#blockedLabel').textContent='Tugagan / bekor qilingan';
+  const count=tab=>all.filter(b=>inTab(b,tab)).length;
+  const rows=all.filter(b=>inTab(b,state.orderTab)&&[b.id,person(b.customer),b.customer.phone,b.sitterName,b.sitterPhone,petNames(b)].join(' ').toLowerCase().includes(q));
+  $('#total').textContent=count('pending');$('#activeCount').textContent=count('active');$('#blockedCount').textContent=count('history');
+  $('#totalLabel').textContent='Kutilmoqda';$('#activeLabel').textContent='Faol';$('#blockedLabel').textContent='Tarix';
   $('#listTitle').textContent=titles.bookings;$('#count').textContent=rows.length;
   const list=$('#userList');list.replaceChildren();
-  if(!rows.length)list.append(el('p',q?'Qidiruv bo‘yicha natija yo‘q.':'Hozircha buyurtma yo‘q.'));
+  const tabs=el('div',undefined,'tabs orderTabs');
+  for(const [key,[title]] of Object.entries(orderTabs)){
+    const tab=el('button',title+' '+count(key),state.orderTab===key?'active':'');
+    tab.onclick=()=>{state.orderTab=key;state.selected=null;state.order=null;renderList();renderDetail()};tabs.append(tab);
+  }
+  list.append(tabs);
+  if(!rows.length)list.append(el('p',q?'Qidiruv bo‘yicha natija yo‘q.':'Bu bo‘limda buyurtma yo‘q.'));
   for(const b of rows){
     const row=el('button',undefined,'user'+(state.selected===b.id?' selected':''));
     const label=el('div');
@@ -36,23 +46,72 @@ function renderBookings(){
     row.append(el('span','▦','avatar'),label);row.onclick=()=>select(b.id);list.append(row);
   }
 }
+// The list is light; the photos of both steps and the chat come with the single order.
+async function loadOrder(id){
+  if(state.order?.id===id)return;
+  state.order=null;
+  try{
+    const data=await api('bookings/'+id);
+    if(state.section!=='bookings'||state.selected!==id)return;
+    state.order=data.booking;renderDetail();
+  }catch(e){notice(e.message)}
+}
+function picture(photo,alt,cls){
+  const img=el('img',undefined,cls);img.src=source(photo);img.alt=alt;img.loading='lazy';
+  // A click enlarges the photo; another click puts it back.
+  img.onclick=()=>img.classList.toggle('zoom');return img;
+}
+function gallery(box,title,step){
+  box.append(el('h3',title));
+  if(!step){box.append(el('p','Hali tasdiqlanmagan.','meta'));return}
+  box.append(el('p',stamp(step.time),'meta'));
+  const shots=el('div',undefined,'shots');
+  for(const [i,photo] of (step.photos||[]).entries())shots.append(picture(photo,title+' — '+(i+1)+'-rasm'));
+  box.append(shots);
+}
+function party(title,name,phone,photo,section,id){
+  const card=el('div',undefined,'party');
+  card.append(photo?picture(photo,name+' — profil rasmi','avatar'):el('span',(name||'?').slice(0,1),'avatar'));
+  const text=el('div');text.append(el('small',title),el('b',name),el('small','+'+(phone||'—')));
+  const open=el('button','Profilni ochish','secondary');open.onclick=()=>{nav(section);select(id)};
+  card.append(text,open);return card;
+}
 function renderBooking(){
   const box=$('#detail');box.replaceChildren();
   const b=state.bookings.find(x=>x.id===state.selected);
   if(!b){box.append(el('h2','Buyurtmani tanlang'),el('p','Tafsilotlarini ko‘rish uchun chapdagi ro‘yxatdan tanlang.'));return}
+  const full=state.order?.id===b.id?state.order:null;
+  if(!full)loadOrder(b.id);
   box.append(el('h2',petNames(b)),el('p',b.id+' · '+(services[b.service]||b.service),'meta'),el('span',statuses[b.status]||b.status,b.status==='cancelled'?'badge blocked':'badge'));
-  const fields=[['Mijoz',person(b.customer)+' · +'+(b.customer.phone||'—')],['Enaga',(b.sitterName||'Enaga')+' · +'+b.sitterPhone],
-    ['Hayvonlar',b.pets.map(p=>(p.name||'—')+' ('+p.type+')').join(', ')],['Sanalar',day(b.from)+' — '+day(b.to)+' · '+careDays(b)+' kun'],
+  const people=el('div',undefined,'parties');
+  people.append(party('Mijoz',person(b.customer),b.customer.phone,full?.customer.photo,'customer',b.customerId),
+                party('Enaga',b.sitterName||'Enaga',b.sitterPhone,full?.sitterPhoto,'sitter',b.sitterId));
+  box.append(people);
+  const fields=[['Hayvonlar',b.pets.map(p=>(p.name||'—')+' ('+p.type+')').join(', ')],['Sanalar',day(b.from)+' — '+day(b.to)+' · '+careDays(b)+' kun'],
     ['Narx',money(b.price)+' × '+b.pets.length+' hayvon / kun'],['Jami',money((b.price||0)*b.pets.length*careDays(b))],
-    ['Manzil',b.address||'Ko‘rsatilmagan'],['Yaratilgan',new Date(b.created).toLocaleString('uz-UZ')],['Yangilangan',new Date(b.updated).toLocaleString('uz-UZ')]];
+    ['Manzil',b.address||'Ko‘rsatilmagan'],['So‘rov yuborilgan',stamp(b.created)],['Enaga so‘rovni qabul qilgan',stamp(b.accepted)],
+    ['Enaga hayvonni qabul qilgan',stamp(b.received)],['Enaga hayvonni topshirgan',stamp(b.returned)]];
   if(b.status==='cancelled')fields.push(['Bekor qilish',(b.cancelledBy==='sitter'?'Enaga':'Mijoz')+': '+(b.cancelReason||'sabab ko‘rsatilmagan')]);
   if(b.review)fields.push(['Mijoz bahosi','★'.repeat(b.review.stars)+'☆'.repeat(5-b.review.stars)+(b.review.text?' · '+b.review.text:'')]);
   const dl=el('dl',undefined,'listingFacts');for(const [label,value] of fields)dl.append(el('dt',label),el('dd',value));box.append(dl);
-  const actions=el('div',undefined,'actions');
-  for(const [title,section,id] of [['Mijoz profilini ochish','customer',b.customerId],['Enaga profilini ochish','sitter',b.sitterId]]){
-    const open=el('button',title,'secondary');open.onclick=()=>{nav(section);select(id)};actions.append(open);
+  if(!full){box.append(el('p','Rasmlar va yozishmalar yuklanmoqda…','meta'));return}
+  box.append(el('h3','Hayvonlar'));
+  const pets=el('div',undefined,'shots');
+  for(const p of full.pets||[])if(p.photo)pets.append(picture(p.photo,(p.name||p.type)+' — hayvon rasmi'));
+  box.append(pets);
+  gallery(box,'Enaga hayvonni qabul qilgandagi rasmlar',full.received);
+  gallery(box,'Enaga hayvonni topshirgandagi rasmlar',full.returned);
+  box.append(el('h3','Mijoz va enaga yozishmasi'));
+  const chat=el('div',undefined,'messages');
+  if(!full.messages.length)chat.append(el('p',b.status==='pending'?'Chat enaga so‘rovni qabul qilgach ochiladi.':'Bu buyurtmada xabar yozilmagan.'));
+  for(const m of full.messages){
+    const bubble=el('div',undefined,m.fromCustomer?'bubble':'bubble reply');
+    bubble.append(el('small',m.fromCustomer?'Mijoz':'Enaga'));
+    if(m.image)bubble.append(picture(m.image,'Yuborilgan rasm'));
+    bubble.append(el('div',m.deleted?'Xabar o‘chirilgan':m.text),el('small',stamp(m.time)));
+    chat.append(bubble);
   }
-  box.append(actions,el('p','To‘lov ilova orqali o‘tmaydi; holatni mijoz va enaga ilovada o‘zgartiradi.','meta'));
+  box.append(chat,el('p',(['accepted','active'].includes(b.status)?'Chat ochiq.':b.status==='pending'?'Chat hali ochilmagan.':'Chat yopilgan: buyurtma tugagan.')+' Yozishma faqat o‘qish uchun; holatni mijoz va enaga ilovada o‘zgartiradi.','meta'));
 }
 function renderList(){if(state.section==='bookings')return renderBookings();const q=$('#search').value.toLowerCase();const all=records();const ads=state.section==='listings';const rows=all.filter(x=>((ads?listingName(x)+' '+services[x.type]:name(x))+' '+x.phone).toLowerCase().includes(q));$('#total').textContent=all.length;$('#activeCount').textContent=all.filter(x=>!x.blocked&&(!ads||x.active)).length;$('#blockedCount').textContent=all.filter(x=>ads?(!x.active||x.blocked):x.blocked).length;$('#totalLabel').textContent='Jami '+titles[state.section].toLowerCase();$('#activeLabel').textContent=ads?'Faol e’lonlar':'Faol hisoblar';$('#blockedLabel').textContent=ads?'Nofaol / bloklangan':'Bloklangan';$('#listTitle').textContent=titles[state.section];$('#count').textContent=rows.length;const list=$('#userList');list.replaceChildren();if(!rows.length)list.append(el('p',q?'Qidiruv bo‘yicha natija yo‘q.':ads?'Hozircha serverda saqlangan e’lon yo‘q.':'Bu rolda hali foydalanuvchi yo‘q.'));for(const u of rows){const b=el('button',undefined,'user'+(state.selected===u.id?' selected':''));b.append(ads?el('span','♧','avatar'):avatar(u));const label=el('div');label.append(el('b',ads?services[u.type]:name(u)),el('small',ads?listingName(u)+' · '+u.price.toLocaleString('uz-UZ')+' so‘m':'+'+u.phone));if(!ads)label.append(el('small',roles(u).map(r=>r==='sitter'?'Enaga':'Mijoz').join(' · ')));b.append(label);b.onclick=()=>select(u.id);list.append(b)}}
 function renderListing(){const box=$('#detail');box.replaceChildren();const x=state.listings.find(x=>x.id===state.selected);if(!x){box.append(el('h2','E’lonni tanlang'),el('p','Tafsilotlarini ko‘rish uchun chapdagi ro‘yxatdan tanlang.'));return;}box.append(el('h2',services[x.type]),el('p',listingName(x)+' · +'+x.phone,'meta'),el('span',x.blocked?'Egasi bloklangan':x.active?'Faol':'Nofaol',x.active&&!x.blocked?'badge':'badge blocked'));const fields=[['Narx',x.price.toLocaleString('uz-UZ')+' so‘m / kun'],['Hayvon turi',x.pets.map(p=>p==='dog'?'It':'Mushuk').join(', ')],['Uy turi',x.housing==='house'?'Hovli':'Kvartira'],['Sig‘im',x.capacity==null?'—':x.capacity+' ta'],['Manzil',x.location?.address||'Ko‘rsatilmagan'],['Yangilangan',new Date(x.updated).toLocaleString('uz-UZ')]];const dl=el('dl',undefined,'listingFacts');for(const [label,value] of fields){dl.append(el('dt',label),el('dd',value))}box.append(dl);const owner=el('button','Enaga profilini ochish','secondary');owner.onclick=()=>{nav('sitter');select(x.userId)};box.append(owner)}

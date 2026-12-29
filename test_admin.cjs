@@ -57,6 +57,16 @@ test('role navigation separates users and renders server listings', async () => 
     pets:[{name:'Momi',type:'Mushuk'},{name:'',type:'It'}],address:'Chilonzor 5',created:'2026-01-01',updated:'2026-01-02',
     customerId:'customer',customer:{first:'Madina',last:'K',phone:'998901112233'},sitterId:'sitter',sitterName:'sitter Test',
     sitterPhone:'998900000000',cancelReason:'Reja o‘zgardi',cancelledBy:'customer',review:null};
+  const done={...booking,id:'BDONE',status:'completed',cancelReason:null,cancelledBy:null,review:{stars:4,text:'Rahmat'},
+    accepted:'2030-01-09T08:00:00Z',received:'2030-01-10T09:30:00Z',returned:'2030-01-12T18:00:00Z'};
+  const waiting={...booking,id:'BWAIT',status:'pending',cancelReason:null,cancelledBy:null};
+  const care={...booking,id:'BCARE',status:'active',cancelReason:null,cancelledBy:null,accepted:'2030-01-09T08:00:00Z',received:'2030-01-10T09:30:00Z'};
+  const whole={...done,pets:[{name:'Momi',type:'Mushuk',photo:'/9j/pet'}],customer:{...booking.customer,photo:'/9j/client'},sitterPhoto:null,
+    received:{time:done.received,photos:['/9j/in1','/9j/in2']},returned:{time:done.returned,photos:['/9j/out']},
+    messages:[{id:'m1',fromCustomer:true,deleted:false,text:'Salom enaga',image:null,time:'2030-01-09T10:00:00Z'},
+              {id:'m2',fromCustomer:false,deleted:false,text:'',image:'/9j/chat',time:'2030-01-09T10:05:00Z'},
+              {id:'m3',fromCustomer:false,deleted:true,text:'',image:null,time:'2030-01-09T10:06:00Z'}]};
+  const fetched=[];
   const edits=[];
   let editResult={ok:true};
   const context=vm.createContext({document:{querySelector:get,createElement:()=>new Element()},fetch:async(path,options)=>{
@@ -64,7 +74,8 @@ test('role navigation separates users and renders server listings', async () => 
       edits.push([path,JSON.parse(options.body)]);
       return {ok:true,json:async()=>editResult};
     }
-    return {ok:true,json:async()=>path.endsWith('/users')?{users,sitters:{}}:path.endsWith('/bookings')?{bookings:[booking]}:{listings:[listing]}};
+    if(path.includes('/bookings/')){fetched.push(path);return {ok:true,json:async()=>({booking:whole})}}
+    return {ok:true,json:async()=>path.endsWith('/users')?{users,sitters:{}}:path.endsWith('/bookings')?{bookings:[booking,done,waiting,care]}:{listings:[listing]}};
   },setInterval(){},setTimeout(){},clearTimeout(){},structuredClone,console});
   vm.runInContext(fs.readFileSync('app.js','utf8'),context);
   await new Promise(resolve=>setImmediate(resolve));
@@ -112,17 +123,41 @@ test('role navigation separates users and renders server listings', async () => 
   assert.match(text(get('#detail')),/Mushuk/);
   assert.match(text(get('#detail')),/Enaga profilini ochish/);
   get('#bookingsNav').onclick();
-  assert.equal(get('#total').textContent,1);
-  assert.equal(get('#activeCount').textContent,0);
+  // Three tabs: waiting for the sitter, in progress, finished or cancelled.
+  assert.deepEqual([get('#total').textContent,get('#activeCount').textContent,get('#blockedCount').textContent],[1,1,2]);
+  const tabs=()=>get('#userList').children[0].children;
+  assert.deepEqual(tabs().map(t=>t.textContent),['Kutilmoqda 1','Faol 1','Tarix 2']);
+  assert.equal(get('#count').textContent,1);
+  assert.doesNotMatch(text(get('#userList')),/Bekor qilingan|Parvarishda/);
+  tabs()[1].onclick();
+  assert.match(text(get('#userList')),/Momi, It · Parvarishda/);
+  tabs()[2].onclick();
+  assert.equal(get('#count').textContent,2);
   assert.match(text(get('#userList')),/Momi, It · Bekor qilingan/);
   assert.match(text(get('#userList')),/Madina K → sitter Test/);
-  get('#userList').children[0].onclick();
+  get('#userList').children[1].onclick();
   assert.match(text(get('#detail')),/BABC · Uyda boqish/);
   assert.match(text(get('#detail')),/3 kun/);
   assert.match(text(get('#detail')),/540[\s\u00a0 ]?000 so‘m/);
   assert.match(text(get('#detail')),/Mijoz: Reja o‘zgardi/);
   assert.match(text(get('#detail')),/\+998901112233/);
-  const openSitter=get('#detail').children.find(node=>node.className==='actions').children[1];
+  // The single order brings both steps' photos and the chat between the two.
+  get('#userList').children[2].onclick();
+  assert.match(text(get('#detail')),/yuklanmoqda/);
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.deepEqual(fetched.slice(-1),['/api/admin/bookings/BDONE']);
+  const flat=node=>[node,...node.children.flatMap(flat)];
+  const images=flat(get('#detail')).filter(node=>node.src).map(node=>node.src.split(',')[1]);
+  assert.deepEqual(images,['/9j/client','/9j/pet','/9j/in1','/9j/in2','/9j/out','/9j/chat']);
+  const detail=text(get('#detail'));
+  assert.match(detail,/Enaga hayvonni qabul qilgandagi rasmlar/);
+  assert.match(detail,/Enaga hayvonni topshirgandagi rasmlar/);
+  assert.match(detail,/Mijoz +Salom enaga/);
+  assert.match(detail,/Xabar o‘chirilgan/);
+  assert.match(detail,/Chat yopilgan/);
+  assert.match(detail,/★★★★☆ · Rahmat/);
+  assert.equal(flat(get('#detail')).filter(node=>node.onsubmit).length,0);   // nothing to send from here
+  const openSitter=flat(get('#detail')).filter(node=>node.textContent==='Profilni ochish')[1];
   openSitter.onclick();
   assert.equal(get('#heading').textContent,'Enagalar');
   get('#listingsNav').onclick();
