@@ -8,6 +8,8 @@ function avatar(user){const p=user.account.profile;if(p.photo){const img=el('img
 function name(user){return [user.account.profile.first,user.account.profile.last].filter(Boolean).join(' ')||'Yangi foydalanuvchi'}
 function skeleton(){const box=$('#userList');box.replaceChildren();for(let i=0;i<3;i++)box.append(el('div',undefined,'skeleton'))}
 const titles={customer:'Mijozlar',sitter:'Enagalar',listings:'E’lonlar',bookings:'Buyurtmalar',support:'Support'};
+// An unanswered request the server cancelled reads as such, not as a plain cancel.
+const statusOf=b=>b.cancelledBy==='expired'?'Enaga javob bermadi':statuses[b.status]||b.status;
 const statuses={pending:'Kutilmoqda',accepted:'Qabul qilingan',active:'Parvarishda',completed:'Tugatilgan',cancelled:'Bekor qilingan'};
 // The three order tabs: waiting for the sitter, in progress, and finished or cancelled.
 const orderTabs={pending:['Kutilmoqda',['pending']],active:['Faol',['accepted','active']],history:['Tarix',['completed','cancelled']]};
@@ -43,7 +45,7 @@ function renderBookings(){
   for(const b of rows){
     const row=el('button',undefined,'user'+(state.selected===b.id?' selected':''));
     const label=el('div');
-    label.append(el('b',petNames(b)+' · '+(statuses[b.status]||b.status)),el('small',person(b.customer)+' → '+(b.sitterName||'Enaga')),el('small',day(b.from)+' — '+day(b.to)));
+    label.append(el('b',petNames(b)+' · '+statusOf(b)),el('small',person(b.customer)+' → '+(b.sitterName||'Enaga')),el('small',day(b.from)+' — '+day(b.to)));
     row.append(el('span','▦','avatar'),label);row.onclick=()=>select(b.id);list.append(row);
   }
 }
@@ -125,7 +127,7 @@ function renderBooking(){
   if(!b){box.append(el('h2','Buyurtmani tanlang'),el('p','Tafsilotlarini ko‘rish uchun chapdagi ro‘yxatdan tanlang.'));return}
   const full=state.order?.id===b.id?state.order:null;
   if(!full)loadOrder(b.id);
-  box.append(el('h2',petNames(b)),el('p',b.id+' · '+(services[b.service]||b.service),'meta'),el('span',statuses[b.status]||b.status,b.status==='cancelled'?'badge blocked':'badge'));
+  box.append(el('h2',petNames(b)),el('p',b.id+' · '+(services[b.service]||b.service),'meta'),el('span',statusOf(b),b.status==='cancelled'?'badge blocked':'badge'));
   const people=el('div',undefined,'parties');
   people.append(party('Mijoz',person(b.customer),b.customer.phone,full?.customer.photo,'customer',b.customerId),
                 party('Enaga',b.sitterName||'Enaga',b.sitterPhone,full?.sitterPhoto,'sitter',b.sitterId));
@@ -134,7 +136,7 @@ function renderBooking(){
     ['Narx',money(b.price)+' × '+b.pets.length+' hayvon / kun'],['Jami',money((b.price||0)*b.pets.length*careDays(b))],
     ['Manzil',b.address||'Ko‘rsatilmagan'],['So‘rov yuborilgan',stamp(b.created)],['Enaga so‘rovni qabul qilgan',stamp(b.accepted)],
     ['Enaga hayvonni qabul qilgan',stamp(b.received)],['Enaga hayvonni topshirgan',stamp(b.returned)]];
-  if(b.status==='cancelled')fields.push(['Bekor qilish',({sitter:'Enaga',admin:'Admin'}[b.cancelledBy]||'Mijoz')+': '+(b.cancelReason||'sabab ko‘rsatilmagan')]);
+  if(b.status==='cancelled')fields.push(['Bekor qilish',({sitter:'Enaga',admin:'Admin',expired:'Avtomatik (enaga javob bermadi)'}[b.cancelledBy]||'Mijoz')+': '+(b.cancelReason||'sabab ko‘rsatilmagan')]);
   if(b.adminClosed)fields.push(['Admin yakunlagan',stamp(b.adminClosed.time)+' · '+b.adminClosed.note]);
   if(b.review)fields.push(['Mijoz bahosi','★'.repeat(b.review.stars)+'☆'.repeat(5-b.review.stars)+(b.review.text?' · '+b.review.text:'')]);
   const dl=el('dl',undefined,'listingFacts');for(const [label,value] of fields)dl.append(el('dt',label),el('dd',value));box.append(dl);
